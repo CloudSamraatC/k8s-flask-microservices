@@ -1,0 +1,56 @@
+name: Microservices CI & K8s Integration Test
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 & check syntax
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate Python files
+        run: |
+          python -m py_compile product-service/app.py
+          python -m py_compile order-service/app.py
+
+      - name: Build Docker images
+        run: |
+          docker build -t product-service:v1 ./product-service
+          docker build -t order-service:v1 ./order-service
+
+      - name: Create Kind Kubernetes cluster
+        uses: helm/kind-action@v1.10.0
+        with:
+          cluster_name: ci-cluster
+
+      - name: Load images into Kind
+        run: |
+          kind load docker-image product-service:v1 --name ci-cluster
+          kind load docker-image order-service:v1 --name ci-cluster
+
+      - name: Deploy manifests & verify rollouts
+        run: |
+          kubectl create namespace mini-app
+          kubectl apply -f k8s/product.yaml
+          kubectl apply -f k8s/order.yaml
+          kubectl rollout status deployment/product -n mini-app --timeout=90s
+          kubectl rollout status deployment/order -n mini-app --timeout=90s
+
+      - name: End-to-End Microservice DNS Integration Test
+        run: |
+          kubectl port-forward service/order-service 8080:80 -n mini-app &
+          sleep 3
+          RESPONSE=$(curl -s http://localhost:8080/orders/101)
+          echo "Order Response: $RESPONSE"
+          echo "$RESPONSE" | grep -q '"total": 110000'
