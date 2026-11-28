@@ -53,4 +53,10 @@ jobs:
           sleep 3
           RESPONSE=$(curl -s http://localhost:8080/orders/101)
           echo "Order Response: $RESPONSE"
-          echo "$RESPONSE" | grep -q '"total": 110000'
+          python3 -c '
+          import json, sys
+          data = json.loads(sys.argv[1])
+          assert data["order_id"] == 101, f"Expected order_id 101, got {data}"
+          assert data["total"] == 110000, f"Expected total 110000, got {data}"
+          print("All JSON assertions passed!")
+          ' "$RESPONSE"
